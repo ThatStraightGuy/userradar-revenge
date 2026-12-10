@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "k1ngop.user-radar",
+	"name": "UserRadar",
+	"description": "Track watched users and get notified on messages, edits, deletes, typing, profile/avatar changes, voice, status, activity, and server joins.",
+	"author": "k1ng_op <641266820187160576>",
+	"icon": "EyeIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"revenge.api": {
+			"version": ">=1 <2"
+		},
+		"discord": {
+			"version": "*"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

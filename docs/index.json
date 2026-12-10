@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "name": "UserRadar Revenge Repository",
+  "description": "UserRadar port for Revenge (Discord Android).",
+  "plugins": {
+    "k1ngop.user-radar": {
+      "name": "UserRadar",
+      "description": "Track watched users and get notified on messages, edits, deletes, typing, profile/avatar changes, voice, status, activity, and server joins.",
+      "author": "k1ng_op <641266820187160576>",
+      "icon": "EyeIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://ThatStraightGuy.github.io/userradar-revenge/k1ngop.user-radar@1.0.0.zip",
+          "sha256": "16413f48f28bc1afdc8d47cc9fb7cd4b34939764dd99a10a0caf233275c70c4d",
+          "size": 31369,
+          "dependencies": {
+            "revenge.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    }
+  }
+}
