@@ -1,8 +1,5 @@
-import { getJsonStorage } from '@revenge-mod/json-storage'
-import { pluginStorageDirFor } from '@revenge-mod/plugins/constants'
 import { useSyncExternalStore } from 'react'
-import type { JsonStorage } from '@revenge-mod/json-storage'
-import type { PluginApi } from '@revenge-mod/plugins/types'
+import { getVendetta } from './vendetta'
 import type {
 	ActiveSession,
 	ActivityEntry,
@@ -40,44 +37,64 @@ export const DefaultSettings: Settings = {
 	showToastNotifications: true,
 }
 
-let settingsStorage: JsonStorage<Settings> | undefined
-let activityJsonStorage:
-	| JsonStorage<Record<string, ActivityEntry[]>>
-	| undefined
-let sessionsJsonStorage: JsonStorage<Record<string, ActiveSession>> | undefined
+interface StorageBackendLike<T> {
+	get(): Promise<T>
+	set(data: T): Promise<void> | void
+}
 
-export function initStorage(api: PluginApi<{ jsonStorage: Settings }>) {
-	settingsStorage = api.jsonStorage
-	const dir = pluginStorageDirFor(api.plugin.manifest.id)
-	activityJsonStorage = getJsonStorage<Record<string, ActivityEntry[]>>(
-		`${dir}/activity-log.json`,
-		{ default: {} },
+let activityBackend:
+	| StorageBackendLike<Record<string, ActivityEntry[]>>
+	| undefined
+let sessionsBackend:
+	| StorageBackendLike<Record<string, ActiveSession>>
+	| undefined
+
+export function initStorage() {
+	const v = getVendetta()
+	activityBackend = v.storage.createFileBackend(
+		'userradar-activity-log.json',
+		{},
 	)
-	sessionsJsonStorage = getJsonStorage<Record<string, ActiveSession>>(
-		`${dir}/active-sessions.json`,
-		{ default: {} },
+	sessionsBackend = v.storage.createFileBackend(
+		'userradar-active-sessions.json',
+		{},
 	)
 }
 
 export function getSettings(): Settings {
-	return {
-		...DefaultSettings,
-		...(settingsStorage?.cache as Partial<Settings> | undefined),
+	try {
+		const raw = getVendetta().plugin.storage as Partial<Settings> | undefined
+		return {
+			...DefaultSettings,
+			...raw,
+			watchlist: Array.isArray(raw?.watchlist) ? raw.watchlist : [],
+			pinnedUsers: Array.isArray(raw?.pinnedUsers) ? raw.pinnedUsers : [],
+		}
+	} catch {
+		return { ...DefaultSettings }
 	}
 }
 
 export function useSettings(): Settings {
-	const cached = settingsStorage?.use()
+	const v = getVendetta()
+	const proxied = v.storage.useProxy(v.plugin.storage) as
+		| Partial<Settings>
+		| undefined
 	return {
 		...DefaultSettings,
-		...(cached as Partial<Settings> | undefined),
+		...proxied,
+		watchlist: Array.isArray(proxied?.watchlist) ? proxied.watchlist : [],
+		pinnedUsers: Array.isArray(proxied?.pinnedUsers) ? proxied.pinnedUsers : [],
 	}
 }
 
 export async function updateSettings(patch: Partial<Settings>) {
-	if (!settingsStorage) return
-	const next = { ...getSettings(), ...patch }
-	await settingsStorage.set(next, true)
+	try {
+		const store = getVendetta().plugin.storage as Record<string, any>
+		for (const [key, val] of Object.entries(patch)) {
+			if (val !== undefined) store[key] = val
+		}
+	} catch {}
 }
 
 export function getWatchlist(): WatchedUser[] {
@@ -217,8 +234,8 @@ class ActivityStore {
 		if (this.loadPromise) return this.loadPromise
 		this.loadPromise = (async () => {
 			try {
-				if (activityJsonStorage) {
-					const data = await activityJsonStorage.get()
+				if (activityBackend) {
+					const data = await activityBackend.get()
 					if (data && typeof data === 'object' && !Array.isArray(data)) {
 						this.cache = { ...data }
 					}
@@ -234,8 +251,8 @@ class ActivityStore {
 
 	private async save() {
 		try {
-			if (activityJsonStorage) {
-				await activityJsonStorage.set(this.cache, true)
+			if (activityBackend) {
+				await activityBackend.set(this.cache)
 			}
 		} catch (e) {
 			console.error('[UserRadar] Failed to save activity log', e)
@@ -479,8 +496,8 @@ export async function loadSavedSessions(): Promise<
 	Record<string, ActiveSession>
 > {
 	try {
-		if (!sessionsJsonStorage) return {}
-		const data = await sessionsJsonStorage.get()
+		if (!sessionsBackend) return {}
+		const data = await sessionsBackend.get()
 		return data && typeof data === 'object' && !Array.isArray(data) ? data : {}
 	} catch {
 		return {}
@@ -489,8 +506,8 @@ export async function loadSavedSessions(): Promise<
 
 export async function persistSessions(sessions: Record<string, ActiveSession>) {
 	try {
-		if (sessionsJsonStorage) {
-			await sessionsJsonStorage.set(sessions, true)
+		if (sessionsBackend) {
+			await sessionsBackend.set(sessions)
 		}
 	} catch {}
 }

@@ -9,8 +9,7 @@
 		"esModuleInterop": true,
 		"resolveJsonModule": true,
 		"noEmit": true,
-		"tsBuildInfoFile": "${configDir}/build/tsconfig.tsbuildinfo",
-		"types": ["@revenge-mod/types"]
+		"tsBuildInfoFile": "${configDir}/build/tsconfig.tsbuildinfo"
 	},
 	"include": ["${configDir}/**/*"],
 	"exclude": ["${configDir}/build", "${configDir}/node_modules"]

@@ -1,13 +1,13 @@
-import Page from '@revenge-mod/components/Page'
-import { Design } from '@revenge-mod/discord/design'
+import { Fragment } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { setNavTarget, useNavState, useSettings } from '../storage'
+import { Design, Page } from '../vendetta'
 import { ActivityLogTab } from './ActivityLogTab'
 import { SettingsTab } from './SettingsTab'
 import { WatchlistTab } from './WatchlistTab'
 import type { MainTab } from '../types'
 
-const { LayerScope, Text } = Design
+const LayerScope = Fragment
 
 const TABS: Array<{ key: MainTab; label: string }> = [
 	{ key: 'watchlist', label: 'Watchlist' },
@@ -16,6 +16,7 @@ const TABS: Array<{ key: MainTab; label: string }> = [
 ]
 
 export default function UserRadarScreen() {
+	const { Text } = Design
 	const nav = useNavState()
 	const settings = useSettings()
 	const count = settings.watchlist?.length ?? 0

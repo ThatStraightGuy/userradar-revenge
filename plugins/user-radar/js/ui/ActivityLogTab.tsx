@@ -1,9 +1,3 @@
-import { getAssetIdByName } from '@revenge-mod/assets'
-import SearchInput from '@revenge-mod/components/SearchInput'
-import { ActionSheetActionCreators } from '@revenge-mod/discord/actions'
-import { Design } from '@revenge-mod/discord/design'
-import { Clipboard } from '@revenge-mod/externals/react-native-clipboard'
-import { lookupGeneratedIconComponent } from '@revenge-mod/utils/discord'
 import { useEffect, useMemo, useState } from 'react'
 import {
 	Image,
@@ -46,6 +40,15 @@ import {
 	timeAgo,
 	trunc,
 } from '../utils'
+import {
+	AssetIcon,
+	Design,
+	getActionSheetActions,
+	getAssetIdByName,
+	getVendetta,
+	SearchInput,
+} from '../vendetta'
+import type { ComponentType } from 'react'
 import type { ActivityEntry, ActivityType } from '../types'
 
 const {
@@ -57,6 +60,27 @@ const {
 	Stack,
 	Text,
 } = Design
+
+const Clipboard = {
+	setString(val: string) {
+		try {
+			getVendetta().metro.common.clipboard.setString(val)
+		} catch {}
+	},
+}
+
+const ActionSheetActionCreators = {
+	openLazy(
+		component: Promise<{ default: ComponentType<any> }>,
+		key: string,
+		props?: Record<string, any>,
+	) {
+		getActionSheetActions()?.openLazy?.(component, key, props ?? {})
+	},
+	hideActionSheet(key?: string) {
+		getActionSheetActions()?.hideActionSheet?.(key)
+	},
+}
 
 function CardIcon({ log }: { log: ActivityEntry }) {
 	const [failed, setFailed] = useState(false)
@@ -98,9 +122,9 @@ function CardIcon({ log }: { log: ActivityEntry }) {
 	const realUrl = appLogo || storedUrl || healedUrl
 	const accent = getActivityAccent(log)
 	const iconName = getActivityIconName(log)
-	const IconComp =
-		lookupGeneratedIconComponent(iconName) ??
-		lookupGeneratedIconComponent('CircleInformationIcon')
+	const hasAssetIcon = Boolean(
+		getAssetIdByName(iconName) ?? getAssetIdByName('CircleInformationIcon'),
+	)
 
 	return (
 		<View
@@ -124,8 +148,8 @@ function CardIcon({ log }: { log: ActivityEntry }) {
 						borderRadius: appLogo ? 14 : 10,
 					}}
 				/>
-			) : IconComp ? (
-				<IconComp size="sm" color={accent} />
+			) : hasAssetIcon ? (
+				<AssetIcon name={iconName} size={20} color={accent} />
 			) : (
 				<Text variant="text-md/bold" style={{ color: accent }}>
 					{log.icon || '•'}

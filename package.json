@@ -3,7 +3,8 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"build": "revenge-plugin build",
+		"build": "node scripts/build-vendetta.mjs",
+		"build:next": "revenge-plugin build",
 		"build:dev": "revenge-plugin build --dev",
 		"package": "node scripts/package.mjs",
 		"generate-index": "revenge-plugin generate-index",
@@ -24,10 +25,12 @@
 		"@react-navigation/native": "^7.5.1",
 		"@react-navigation/stack": "^7.12.1",
 		"@shopify/flash-list": "^2.3.3",
+		"@swc/core": "^1.16.30",
 		"@types/node": "^26.6.5",
 		"@types/react": "^19.3.0",
 		"fflate": "^0.8.2",
 		"react-native": "0.81.6",
+		"rolldown": "^1.5.0",
 		"typescript": "^7.0.2"
 	},
 	"overrides": {

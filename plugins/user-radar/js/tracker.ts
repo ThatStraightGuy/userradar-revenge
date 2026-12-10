@@ -1,4 +1,3 @@
-import { onFluxEventDispatched } from '@revenge-mod/discord/flux'
 import {
 	ChannelStore,
 	getCurrentChannelId,
@@ -10,6 +9,26 @@ import {
 	UserStore,
 	VoiceStateStore,
 } from './discord'
+import { getVendetta } from './vendetta'
+
+function onFluxEventDispatched<T>(
+	event: string,
+	handler: (payload: T) => unknown,
+): () => void {
+	const dispatcher = getVendetta().metro.common.FluxDispatcher
+	const wrapped = (payload: T) => {
+		try {
+			handler(payload)
+		} catch {}
+	}
+	dispatcher.subscribe(event, wrapped)
+	return () => {
+		try {
+			dispatcher.unsubscribe(event, wrapped)
+		} catch {}
+	}
+}
+
 import {
 	activityStore,
 	getSettings,

@@ -1,12 +1,10 @@
-import TableRowAssetIcon from '@revenge-mod/components/TableRowAssetIcon'
-import { Design } from '@revenge-mod/discord/design'
 import { ScrollView, View } from 'react-native'
 import { updateSettings, useSettings } from '../storage'
-
-const { Stack, TableRow, TableRowGroup, TableSwitchRow, Text, TextInput } =
-	Design
+import { Design, TableRowAssetIcon } from '../vendetta'
 
 export function SettingsTab() {
+	const { Stack, TableRow, TableRowGroup, TableSwitchRow, Text, TextInput } =
+		Design
 	const s = useSettings()
 
 	return (

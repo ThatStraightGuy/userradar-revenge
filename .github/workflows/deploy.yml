@@ -1,4 +1,4 @@
-name: Deploy Revenge Plugin Repo
+name: Deploy Revenge Plugin
 
 on:
   push:
@@ -21,11 +21,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install
       - run: bun run build
-      - run: bun run package
-      - name: Generate index.json
-        run: |
-          BASE_URL="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
-          bun run generate-index -- --dist build/dist --base-url "$BASE_URL" --out build/dist/index.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/dist

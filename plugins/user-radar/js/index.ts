@@ -1,26 +1,41 @@
-import { getErrorStack } from '@revenge-mod/utils/error'
 import { patchActionSheets } from './actionsheets'
 import { initDiscordModules } from './discord'
-import { activityStore, DefaultSettings, initStorage } from './storage'
+import { activityStore, initStorage } from './storage'
 import { startTracking } from './tracker'
 import UserRadarScreen from './ui/UserRadarScreen'
-import type { Settings } from './types'
+import { getVendetta } from './vendetta'
 
-export default plugin<{ jsonStorage: Settings }>({
-	jsonStorage: { load: true, default: DefaultSettings },
-	start(api) {
-		initStorage(api)
+const cleanups: Array<() => void> = []
 
-		api.cleanup(
-			initDiscordModules(api.plugin.manifest.id),
-			startTracking(),
-			patchActionSheets(e => {
-				api.plugin.reportError(`ActionSheet error: ${getErrorStack(e)}`)
-			}),
-			() => {
-				activityStore.resetMemory()
-			},
-		)
-	},
-	SettingsComponent: UserRadarScreen,
-})
+export function onLoad() {
+	const v = getVendetta()
+	initStorage()
+
+	cleanups.push(
+		initDiscordModules(UserRadarScreen),
+		startTracking(),
+		patchActionSheets(e => {
+			v.logger.error('ActionSheet error', e)
+		}),
+		() => {
+			activityStore.resetMemory()
+		},
+	)
+}
+
+export function onUnload() {
+	while (cleanups.length > 0) {
+		const fn = cleanups.pop()
+		try {
+			fn?.()
+		} catch {}
+	}
+}
+
+export const settings = UserRadarScreen
+
+export default {
+	onLoad,
+	onUnload,
+	settings,
+}

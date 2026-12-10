@@ -1,13 +1,3 @@
-import {
-	ActionSheetActionCreators,
-	AlertActionCreators,
-} from '@revenge-mod/discord/actions'
-import { Design } from '@revenge-mod/discord/design'
-import { Clipboard } from '@revenge-mod/externals/react-native-clipboard'
-import { getModules } from '@revenge-mod/modules/finders'
-import { withName } from '@revenge-mod/modules/finders/filters'
-import { instead } from '@revenge-mod/patcher'
-import { lookupGeneratedIconComponent } from '@revenge-mod/utils/discord'
 import { useState } from 'react'
 import { navigateToUserRadar, showToast } from './discord'
 import {
@@ -22,19 +12,14 @@ import {
 } from './storage'
 import { fetchNewUserBaseline, purgeUserCaches } from './tracker'
 import { avatarUrl, displayName } from './utils'
-import type { FC, ReactElement, ReactNode } from 'react'
-
-const {
-	ActionSheet,
-	ActionSheetRow,
-	AlertActionButton,
-	AlertModal,
-	BottomSheetTitleHeader,
-	Button,
-	Stack,
-	Text,
-	TextArea,
-} = Design
+import {
+	Design,
+	getActionSheetActions,
+	getAlertActions,
+	getVendetta,
+	TableRowAssetIcon,
+} from './vendetta'
+import type { ReactElement, ReactNode } from 'react'
 
 interface MessageAuthor {
 	id: string
@@ -43,17 +28,6 @@ interface MessageAuthor {
 	globalName?: string
 	avatar?: string
 }
-
-type LongPressMessageActionSheet = FC<{
-	message: {
-		id: string
-		author?: MessageAuthor
-	}
-	channel: {
-		id: string
-		guild_id?: string | null
-	}
-}>
 
 type Element = ReactElement<{ children?: ReactNode; label?: unknown }>
 
@@ -67,13 +41,20 @@ function findActionSheet(element: unknown): Element | undefined {
 		return
 	}
 	const { type, props } = element as Element
-	if (type === ActionSheet) return element as Element
+	if (
+		type === Design.ActionSheet ||
+		(typeof type === 'function' &&
+			(type.name === 'ActionSheet' ||
+				(type as { displayName?: string }).displayName === 'ActionSheet'))
+	) {
+		return element as Element
+	}
 	return findActionSheet(props?.children)
 }
 
 function addToActionSheet(tree: unknown, group: ReactNode) {
 	const sheet = findActionSheet(tree)
-	if (!sheet) return
+	if (!sheet?.props) return
 	const children = [sheet.props.children].flat().filter(Boolean)
 	children.push(group)
 	sheet.props.children = children
@@ -81,22 +62,19 @@ function addToActionSheet(tree: unknown, group: ReactNode) {
 
 function closeAndRun(action: () => void) {
 	return () => {
-		ActionSheetActionCreators.hideActionSheet()
+		try {
+			getActionSheetActions()?.hideActionSheet?.()
+		} catch {}
 		action()
 	}
 }
 
 function MessageRadarActions({ author }: { author: MessageAuthor }) {
+	const { ActionSheetRow } = Design
+	if (!ActionSheetRow) return null
 	const watched = isWatched(author.id)
 	const name = displayName(author)
 	const av = avatarUrl(author.id, author.avatar, 80)
-
-	const EyeIcon = lookupGeneratedIconComponent('EyeIcon')
-	const EyeSlashIcon = lookupGeneratedIconComponent('EyeSlashIcon') ?? EyeIcon
-	const ClockIcon =
-		lookupGeneratedIconComponent('ClockIcon') ??
-		lookupGeneratedIconComponent('CircleInformationIcon')
-	const SettingsIcon = lookupGeneratedIconComponent('SettingsIcon')
 
 	return (
 		<ActionSheetRow.Group>
@@ -106,11 +84,10 @@ function MessageRadarActions({ author }: { author: MessageAuthor }) {
 				}
 				variant={watched ? 'danger' : 'default'}
 				icon={
-					(watched ? EyeSlashIcon : EyeIcon) ? (
-						<ActionSheetRow.Icon
-							IconComponent={watched ? EyeSlashIcon : EyeIcon}
-						/>
-					) : undefined
+					<TableRowAssetIcon
+						name={watched ? 'EyeSlashIcon' : 'EyeIcon'}
+						variant={watched ? 'danger' : undefined}
+					/>
 				}
 				onPress={closeAndRun(() => {
 					if (watched) {
@@ -134,11 +111,7 @@ function MessageRadarActions({ author }: { author: MessageAuthor }) {
 			{watched && (
 				<ActionSheetRow
 					label="View UserRadar Activity"
-					icon={
-						ClockIcon ? (
-							<ActionSheetRow.Icon IconComponent={ClockIcon} />
-						) : undefined
-					}
+					icon={<TableRowAssetIcon name="ClockIcon" />}
 					onPress={closeAndRun(() => {
 						setNavTarget('activity', author.id)
 						navigateToUserRadar()
@@ -147,11 +120,7 @@ function MessageRadarActions({ author }: { author: MessageAuthor }) {
 			)}
 			<ActionSheetRow
 				label="Manage UserRadar Watchlist"
-				icon={
-					SettingsIcon ? (
-						<ActionSheetRow.Icon IconComponent={SettingsIcon} />
-					) : undefined
-				}
+				icon={<TableRowAssetIcon name="SettingsIcon" />}
 				onPress={closeAndRun(() => {
 					setNavTarget('watchlist')
 					navigateToUserRadar()
@@ -162,34 +131,64 @@ function MessageRadarActions({ author }: { author: MessageAuthor }) {
 }
 
 export function patchActionSheets(onError: (e: unknown) => void) {
-	let unpatch: (() => void) | undefined
+	const v = getVendetta()
+	const unpatches: Array<() => void> = []
+	const patchedModules = new WeakSet<object>()
 
-	const unsubscribe = getModules(
-		withName<LongPressMessageActionSheet>('LongPressMessageActionSheet'),
-		mod => {
-			const module = mod as { default: LongPressMessageActionSheet }
-			unpatch = instead(module, 'default', (args, Sheet) => {
-				const tree = Reflect.apply(Sheet, undefined, args) as Element
-				try {
-					const [{ message }] = args
-					if (message?.author?.id) {
-						addToActionSheet(
-							tree,
-							<MessageRadarActions author={message.author} />,
-						)
-					}
-				} catch (e) {
-					onError(e)
+	const patchSheetModule = (mod: any) => {
+		if (!mod || typeof mod !== 'object' || patchedModules.has(mod)) return
+		if (typeof mod.default !== 'function') return
+		patchedModules.add(mod)
+		const unpatch = v.patcher.after('default', mod, (args, res) => {
+			try {
+				const props = args?.[0]
+				const message = props?.message
+				if (message?.author?.id) {
+					addToActionSheet(res, <MessageRadarActions author={message.author} />)
 				}
-				return tree
-			})
-		},
-		{ returnNamespace: true },
-	)
+			} catch (e) {
+				onError(e)
+			}
+			return res
+		})
+		unpatches.push(unpatch)
+	}
+
+	const sheetActions = getActionSheetActions()
+	if (sheetActions?.openLazy) {
+		const unpatchLazy = v.patcher.before(
+			'openLazy',
+			sheetActions,
+			([component, key]) => {
+				if (
+					key === 'MessageLongPressActionSheet' ||
+					key === 'LongPressMessageActionSheet'
+				) {
+					Promise.resolve(component)
+						.then(mod => patchSheetModule(mod))
+						.catch(onError)
+				}
+			},
+		)
+		unpatches.push(unpatchLazy)
+	}
+
+	for (const name of [
+		'MessageLongPressActionSheet',
+		'LongPressMessageActionSheet',
+	]) {
+		try {
+			const mod = v.metro.findByName(name, false)
+			if (mod) patchSheetModule(mod)
+		} catch {}
+	}
 
 	return () => {
-		unsubscribe()
-		unpatch?.()
+		for (const u of unpatches) {
+			try {
+				u()
+			} catch {}
+		}
 	}
 }
 
@@ -201,25 +200,42 @@ export function showConfirmAlert(opts: {
 	destructive?: boolean
 	onConfirm: () => void | Promise<void>
 }) {
-	AlertActionCreators.openAlert(
-		opts.key,
-		<AlertModal
-			title={opts.title}
-			content={<Text color="text-default">{opts.message}</Text>}
-			actions={
-				<>
-					<AlertActionButton
-						text={opts.confirmText ?? 'Confirm'}
-						variant={opts.destructive ? 'destructive' : 'primary'}
-						onPress={() => {
-							void opts.onConfirm()
-						}}
-					/>
-					<AlertActionButton text="Cancel" variant="secondary" />
-				</>
-			}
-		/>,
-	)
+	const alertActions = getAlertActions()
+	const { AlertModal, AlertActionButton, Text } = Design
+
+	if (alertActions?.openAlert && AlertModal && AlertActionButton && Text) {
+		alertActions.openAlert(
+			opts.key,
+			<AlertModal
+				title={opts.title}
+				content={<Text color="text-default">{opts.message}</Text>}
+				actions={
+					<>
+						<AlertActionButton
+							text={opts.confirmText ?? 'Confirm'}
+							variant={opts.destructive ? 'destructive' : 'primary'}
+							onPress={() => {
+								void opts.onConfirm()
+							}}
+						/>
+						<AlertActionButton text="Cancel" variant="secondary" />
+					</>
+				}
+			/>,
+		)
+		return
+	}
+
+	getVendetta().ui.alerts.showConfirmationAlert({
+		title: opts.title,
+		content: opts.message,
+		confirmText: opts.confirmText ?? 'Confirm',
+		confirmColor: opts.destructive ? 'red' : undefined,
+		cancelText: 'Cancel',
+		onConfirm: () => {
+			void opts.onConfirm()
+		},
+	})
 }
 
 interface JsonImportSheetProps {
@@ -235,12 +251,16 @@ function JsonImportSheet({
 	placeholder,
 	onSubmit,
 }: JsonImportSheetProps) {
+	const { ActionSheet, BottomSheetTitleHeader, Button, Stack, Text, TextArea } =
+		Design
 	const [text, setText] = useState('')
 	const [busy, setBusy] = useState(false)
 
+	if (!ActionSheet || !Button || !Stack || !Text || !TextArea) return null
+
 	return (
 		<ActionSheet scrollable>
-			<BottomSheetTitleHeader title={title} />
+			{BottomSheetTitleHeader && <BottomSheetTitleHeader title={title} />}
 			<Stack spacing={12} style={{ paddingBottom: 24 }}>
 				<Text variant="text-sm/normal" color="text-muted">
 					Paste exported UserRadar JSON below, or paste directly from your
@@ -261,7 +281,8 @@ function JsonImportSheet({
 						style={{ flex: 1 }}
 						onPress={async () => {
 							try {
-								const clip = await Clipboard.getString()
+								const clip =
+									await getVendetta().metro.common.clipboard.getString()
 								if (clip) setText(clip)
 								else showToast('Clipboard is empty', 'critical')
 							} catch {
@@ -280,7 +301,7 @@ function JsonImportSheet({
 							setBusy(true)
 							try {
 								await onSubmit(text)
-								ActionSheetActionCreators.hideActionSheet(sheetKey)
+								getActionSheetActions()?.hideActionSheet?.(sheetKey)
 							} finally {
 								setBusy(false)
 							}
@@ -298,7 +319,7 @@ export function openJsonImportSheet(
 	onSubmit: (json: string) => Promise<void>,
 ) {
 	const key = `ur-import-${Date.now()}`
-	ActionSheetActionCreators.openLazy(
+	getActionSheetActions()?.openLazy?.(
 		Promise.resolve({ default: JsonImportSheet }),
 		key,
 		{ sheetKey: key, title, placeholder, onSubmit },

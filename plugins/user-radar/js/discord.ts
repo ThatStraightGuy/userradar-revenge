@@ -1,17 +1,7 @@
-import { ToastActionCreators } from '@revenge-mod/discord/actions'
-import { ImportTrackerModuleId } from '@revenge-mod/discord/common/import-tracker'
-import { LoggerModuleId } from '@revenge-mod/discord/common/logger'
-import { Stores, withStoreName } from '@revenge-mod/discord/flux'
-import { RootNavigationRef } from '@revenge-mod/discord/modules/main_tabs_v2'
-import { getModules, lookupModule } from '@revenge-mod/modules/finders'
-import {
-	withDependencies,
-	withName,
-	withProps,
-} from '@revenge-mod/modules/finders/filters'
-import { lookupGeneratedIconComponent } from '@revenge-mod/utils/discord'
-import { Linking } from 'react-native'
-import type { DiscordModules } from '@revenge-mod/discord/types'
+import React from 'react'
+import { Image, Linking } from 'react-native'
+import { getAssetIdByName, getTabsNavigationRef, getVendetta } from './vendetta'
+import type { ComponentType } from 'react'
 
 export interface HTTPClient {
 	get(options: {
@@ -52,10 +42,17 @@ type ShowUserProfileActionSheet = (
 	stackingBehavior?: 'replaceTopSheet' | 'replaceAll' | 'stack',
 ) => void
 
+const storeCache = new Map<string, any>()
 const store =
 	<T>(name: string) =>
-	() =>
-		(Stores as Record<string, unknown>)[name] as DiscordModules.Flux.Store<T>
+	(): T => {
+		if (!storeCache.has(name)) {
+			const s = getVendetta().metro.findByStoreName(name)
+			if (s) storeCache.set(name, s)
+			return (s ?? {}) as T
+		}
+		return storeCache.get(name) as T
+	}
 
 export const UserStore = store<{
 	getUser(userId: string): any | undefined
@@ -96,46 +93,29 @@ let channelSelector: ChannelRouter | undefined
 let messageJumpUtils: MessageJumpUtils | undefined
 let showUserProfileActionSheet: ShowUserProfileActionSheet | undefined
 let linkHandler: LinkHandler | undefined
-let pluginIdRef = 'k1ngop.user-radar'
+let screenComponentRef: ComponentType<any> | undefined
 
-const { ordered, relative } = withDependencies
-const getStoreModuleId = (name: string) => lookupModule(withStoreName(name))[1]
-
-export function initDiscordModules(pluginId: string): () => void {
-	pluginIdRef = pluginId
-	const unsubs = [
-		getModules(withProps<{ HTTP: HTTPClient }>('HTTP'), exports => {
-			httpClient = exports.HTTP
-		}),
-		getModules(
-			withProps<ChannelRouter>('joinGuild', 'transitionToGuildSync'),
-			exports => {
-				guildActionCreators = exports
-			},
-		),
-		getModules(withProps<ChannelRouter>('selectChannel'), exports => {
-			channelSelector = exports
-		}),
-		getModules(withProps<MessageJumpUtils>('jumpToMessage'), exports => {
-			messageJumpUtils = exports
-		}),
-	]
-
+export function initDiscordModules(
+	screenComponent?: ComponentType<any>,
+): () => void {
+	screenComponentRef = screenComponent
 	return () => {
-		for (const u of unsubs) u()
 		httpClient = undefined
 		guildActionCreators = undefined
 		channelSelector = undefined
 		messageJumpUtils = undefined
 		showUserProfileActionSheet = undefined
 		linkHandler = undefined
+		screenComponentRef = undefined
+		storeCache.clear()
 	}
 }
 
 export function getHTTP(): HTTPClient | undefined {
 	if (!httpClient) {
-		const [mod] = lookupModule(withProps<{ HTTP: HTTPClient }>('HTTP'))
-		httpClient = mod?.HTTP
+		const m = getVendetta().metro
+		httpClient =
+			m.findByProps('HTTP')?.HTTP ?? m.findByProps('getAPIBaseURL', 'get')
 	}
 	return httpClient
 }
@@ -160,62 +140,10 @@ export function guildName(guildId?: string | null): string | null {
 export function openUserProfile(userId: string, channelId?: string) {
 	try {
 		if (!showUserProfileActionSheet) {
-			const [, AsyncToGeneratorModuleId] = lookupModule(
-				withName('_asyncToGenerator'),
-			)
-			const [, AsyncRequireModuleId] = lookupModule(withName('asyncRequire'))
-
-			if (AsyncToGeneratorModuleId && AsyncRequireModuleId) {
-				;[showUserProfileActionSheet] = lookupModule(
-					withName<ShowUserProfileActionSheet>(
-						'showUserProfileActionSheet',
-					).and(
-						withDependencies([
-							AsyncToGeneratorModuleId,
-							null,
-							null,
-							null,
-							null,
-							AsyncRequireModuleId,
-							relative(1),
-							relative(2),
-							null,
-							relative(3),
-							null,
-							null,
-							2,
-						]),
-					),
-				)
-			}
-
-			if (!showUserProfileActionSheet) {
-				const userStoreId = getStoreModuleId('UserStore')
-				if (userStoreId) {
-					;[showUserProfileActionSheet] = lookupModule(
-						withName<ShowUserProfileActionSheet>(
-							'showUserProfileActionSheet',
-						).and(
-							withDependencies(
-								ordered([
-									LoggerModuleId,
-									userStoreId,
-									relative(1),
-									relative(2),
-									relative(3),
-									ImportTrackerModuleId,
-								]),
-							),
-						),
-					)
-				}
-			}
-
-			if (!showUserProfileActionSheet) {
-				;[showUserProfileActionSheet] = lookupModule(
-					withName<ShowUserProfileActionSheet>('showUserProfileActionSheet'),
-				)
-			}
+			const m = getVendetta().metro
+			showUserProfileActionSheet =
+				m.findByName('showUserProfileActionSheet', true) ??
+				m.findByProps('showUserProfileActionSheet')?.showUserProfileActionSheet
 		}
 
 		if (showUserProfileActionSheet) {
@@ -234,6 +162,10 @@ export function jumpTo(
 	msgId?: string,
 ): boolean {
 	try {
+		const m = getVendetta().metro
+		if (!messageJumpUtils) {
+			messageJumpUtils = m.findByProps('jumpToMessage')
+		}
 		if (msgId && channelId && messageJumpUtils?.jumpToMessage) {
 			messageJumpUtils.jumpToMessage({
 				channelId,
@@ -241,6 +173,13 @@ export function jumpTo(
 				flash: true,
 			})
 			return true
+		}
+
+		if (!channelSelector) {
+			channelSelector = m.findByProps('selectChannel')
+		}
+		if (!guildActionCreators) {
+			guildActionCreators = m.findByProps('joinGuild', 'transitionToGuildSync')
 		}
 
 		if (channelId && channelSelector?.selectChannel) {
@@ -261,30 +200,12 @@ export function jumpTo(
 		if (channelId) {
 			const url = `https://discord.com/channels/${guildId ?? '@me'}/${channelId}${msgId ? `/${msgId}` : ''}`
 			if (!linkHandler) {
-				const chId = getStoreModuleId('ChannelStore')
-				const gId = getStoreModuleId('GuildStore')
-				const mId = getStoreModuleId('MessageStore')
-				if (chId && gId && mId) {
-					;[linkHandler] = lookupModule(
-						withProps<LinkHandler>('handleClick').and(
-							withDependencies(
-								ordered([
-									relative(1),
-									chId,
-									gId,
-									relative(2),
-									mId,
-									ImportTrackerModuleId,
-								]),
-							),
-						),
-					)
-				}
+				linkHandler = m.findByProps('handleClick')
 			}
-			if (linkHandler) {
+			if (linkHandler?.handleClick) {
 				linkHandler.handleClick({
 					href: url,
-					onConfirm: () => Linking.openURL(url),
+					onConfirm: () => void Linking.openURL(url),
 				})
 				return true
 			}
@@ -295,20 +216,6 @@ export function jumpTo(
 	return false
 }
 
-const SuccessIcon = () =>
-	lookupGeneratedIconComponent(
-		'CircleCheckIcon',
-		'CircleCheckIcon-secondary',
-		'CircleCheckIcon-primary',
-	)
-const ErrorIcon = () =>
-	lookupGeneratedIconComponent(
-		'CircleXIcon',
-		'CircleXIcon-secondary',
-		'CircleXIcon-primary',
-	)
-const InfoIcon = () => lookupGeneratedIconComponent('EyeIcon')
-
 export function showToast(
 	message: string,
 	variant: 'success' | 'critical' | 'info' = 'info',
@@ -316,34 +223,60 @@ export function showToast(
 	keySuffix?: string,
 ) {
 	try {
-		const key = `USER_RADAR:${keySuffix ?? Math.random().toString(36).slice(2, 8)}`
-		const icon = avatarSrc
-			? ({ type: 'avatar', src: avatarSrc, alt: 'UserRadar' } as const)
-			: variant === 'success'
-				? SuccessIcon()
+		const v = getVendetta()
+		const toasts = v.metro.common.toasts
+		const fallbackAsset =
+			variant === 'success'
+				? (getAssetIdByName('CircleCheckIcon') ??
+					getAssetIdByName('CheckmarkLargeIcon'))
 				: variant === 'critical'
-					? ErrorIcon()
-					: InfoIcon()
+					? (getAssetIdByName('CircleXIcon') ?? getAssetIdByName('XSmallIcon'))
+					: getAssetIdByName('EyeIcon')
 
-		ToastActionCreators.open(key, {
-			text: message,
-			icon,
-			variant: variant === 'critical' ? 'critical' : undefined,
-		} as any)
+		if (avatarSrc && toasts?.open) {
+			const key = `USER_RADAR:${keySuffix ?? Math.random().toString(36).slice(2, 8)}`
+			const AvatarIcon = () =>
+				React.createElement(Image, {
+					source: { uri: avatarSrc },
+					style: { width: 20, height: 20, borderRadius: 10 },
+				})
+			toasts.open(key, {
+				text: message,
+				icon: AvatarIcon,
+				variant: variant === 'critical' ? 'critical' : undefined,
+			})
+			return
+		}
+
+		v.ui.toasts.showToast(message, fallbackAsset)
 	} catch {}
 }
 
 export function navigateToUserRadar() {
 	try {
-		const navigation = RootNavigationRef.getRootNavigationRef()
-		if (navigation.isReady()) {
-			navigation.navigate(pluginIdRef as never)
-		} else {
-			navigation.addListener('ready', function self() {
-				navigation.navigate(pluginIdRef as never)
-				navigation.removeListener('ready', self)
-			})
+		if (!screenComponentRef) {
+			showToast('Open UserRadar from Revenge plugin settings', 'info')
+			return
 		}
+		const nav =
+			getTabsNavigationRef()?.getRootNavigationRef?.() ??
+			getVendetta().metro.common.navigation
+
+		if (nav?.navigate) {
+			nav.navigate('BUNNY_CUSTOM_PAGE', {
+				title: 'UserRadar',
+				render: screenComponentRef,
+			})
+			return
+		}
+		if (nav?.push) {
+			nav.push('BUNNY_CUSTOM_PAGE', {
+				title: 'UserRadar',
+				render: screenComponentRef,
+			})
+			return
+		}
+		showToast('Open UserRadar from Revenge plugin settings', 'info')
 	} catch {
 		showToast('Open UserRadar from Revenge plugin settings', 'info')
 	}

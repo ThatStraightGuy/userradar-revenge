@@ -1,7 +1,3 @@
-import { getAssetIdByName } from '@revenge-mod/assets'
-import SearchInput from '@revenge-mod/components/SearchInput'
-import { Design, FormSwitch } from '@revenge-mod/discord/design'
-import { Clipboard } from '@revenge-mod/externals/react-native-clipboard'
 import { useEffect, useMemo, useState } from 'react'
 import {
 	Image,
@@ -47,10 +43,18 @@ import {
 	STATUS_COLOR,
 	timeAgo,
 } from '../utils'
+import { Design, getAssetIdByName, getVendetta, SearchInput } from '../vendetta'
 import type { OverrideKey, PresetMode, WatchedUser } from '../types'
 import type { OvTab } from '../utils'
 
-const { Button, Card, Stack, Text, TextInput } = Design
+const { Button, Card, FormSwitch, Stack, Text, TextInput } = Design
+const Clipboard = {
+	setString(val: string) {
+		try {
+			getVendetta().metro.common.clipboard.setString(val)
+		} catch {}
+	},
+}
 
 type LookupStage =
 	| { s: 'idle' }
